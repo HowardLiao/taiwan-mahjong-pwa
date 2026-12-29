@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>麻將大亨管理後台</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .wrap { max-width: 980px; margin: 0 auto; padding: 18px 16px 40px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .stat { background:#fff; border:2px solid var(--pink); border-radius:16px; padding:14px; text-align:center; }
+  .stat b { font-size: 30px; display:block; }
+  .scroll { overflow-x: auto; }
+  td, th { white-space: nowrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>台灣16張麻將大亨 — 管理後台</h1>
+  <div id="loginCard" class="card">
+    <h2>管理員登入</h2>
+    <div class="row">
+      <input type="password" id="pw" placeholder="管理密碼" style="flex:1;padding:11px;border:2px solid var(--pink);border-radius:12px">
+      <button class="btn" id="loginBtn">登入</button>
+    </div>
+    <p class="notice">密碼由伺服器環境變數 ADMIN_PASSWORD 設定，未設定時後台停用。</p>
+  </div>
+  <div id="dash" hidden>
+    <div class="grid" id="stats"></div>
+    <div class="card"><h2>快速配對佇列</h2><div class="scroll" id="matchmaking"></div></div>
+    <div class="card"><h2>進行中房間</h2><div class="scroll" id="rooms"></div></div>
+    <div class="card"><h2>玩家戰績</h2><div class="scroll" id="players"></div>
+      <div class="row">
+        <a href="/api/admin/export.csv"><button class="btn ghost">匯出戰績 CSV</button></a>
+        <a href="/api/admin/export.json"><button class="btn ghost">匯出全部 JSON</button></a>
+        <button class="btn ghost" id="refreshBtn">重新整理</button>
+      </div>
+    </div>
+    <div class="card"><h2>最近對局</h2><div class="scroll" id="matches"></div></div>
+    <div class="card"><h2>事件紀錄（遊戲內行為）</h2><div class="scroll" id="events"></div></div>
+  </div>
+</div>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function load() {
+  const r = await fetch('/api/admin/data');
+  if (r.status === 401) { $('#dash').hidden = true; $('#loginCard').hidden = false; return; }
+  const d = await r.json();
+  $('#loginCard').hidden = true; $('#dash').hidden = false;
+  const mm = d.matchmaking || { queues: { 2: 0, 3: 0, 4: 0 }, waiting: [] };
+  $('#stats').innerHTML = [
+    ['在線玩家', d.online.length], ['配對等候', mm.waiting.length],
+    ['房間', d.rooms.length],
+    ['註冊玩家', d.players.length], ['累計對局', d.matches.length],
+  ].map(([k, v]) => `<div class="stat"><b>${v}</b>${k}</div>`).join('');
+  $('#matchmaking').innerHTML =
+    `<p>二人佇列 ${mm.queues[2]} 人・三人佇列 ${mm.queues[3]} 人・四人佇列 ${mm.queues[4]} 人` +
+    `（等候逾 ${Math.round((mm.timeoutMs || 15000) / 1000)} 秒電腦補位開局）</p>` +
+    (mm.waiting.length ? `<table><tr><th>玩家</th><th>模式</th><th>已等候</th></tr>
+      ${mm.waiting.map(w => `<tr><td>${esc(w.name)}</td><td>${w.playerCount}人麻將</td>
+        <td>${w.waitedSec} 秒</td></tr>`).join('')}</table>` : '<p>目前無人等候配對</p>');
+  $('#rooms').innerHTML = d.rooms.length ? `<table><tr><th>代碼</th><th>人數</th><th>狀態</th><th>底/台/圈</th><th>玩家</th><th>局數</th><th>分數</th></tr>
+    ${d.rooms.map(r => `<tr><td>${esc(r.code)}</td><td>${r.playerCount}</td><td>${esc(r.status)}</td>
+      <td>${r.base}/${r.tai}/${r.rounds}</td><td>${r.players.map(p => esc(p || '—')).join('、')}</td>
+      <td>${r.hand}</td><td>${r.scores.join(' / ')}</td></tr>`).join('')}</table>` : '<p>目前沒有房間</p>';
+  $('#players').innerHTML = d.players.length ? `<table><tr><th>玩家</th><th>局數</th><th>胡牌</th><th>自摸</th><th>放槍</th><th>累計輸贏</th><th>最後上線</th></tr>
+    ${d.players.map(p => `<tr><td>${esc(p.name)}</td><td>${p.games}</td><td>${p.wins}</td><td>${p.zimo}</td>
+      <td>${p.dealIns}</td><td>${p.net}</td><td>${esc(new Date(p.lastSeen).toLocaleString('zh-TW'))}</td></tr>`).join('')}</table>` : '<p>尚無玩家資料</p>';
+  $('#matches').innerHTML = d.matches.length ? `<table><tr><th>時間</th><th>房間</th><th>局</th><th>結果</th><th>放槍者</th></tr>
+    ${d.matches.map(m => `<tr><td>${esc(new Date(m.at).toLocaleString('zh-TW'))}</td><td>${esc(m.room)}</td><td>${m.hand}</td>
+      <td>${m.type === 'draw' ? '流局' : m.winners.map(w => `${esc(w.name)} ${w.selfDraw ? '自摸' : '胡'} ${w.tai}台`).join('、')}${m.multiWin ? '（' + esc(m.multiWin) + '）' : ''}</td>
+      <td>${esc(m.discarder || '—')}</td></tr>`).join('')}</table>` : '<p>尚無對局</p>';
+  $('#events').innerHTML = `<table><tr><th>時間</th><th>類型</th><th>內容</th></tr>
+    ${d.events.map(e => `<tr><td>${esc(new Date(e.at).toLocaleString('zh-TW'))}</td><td>${esc(e.type)}</td><td>${esc(e.detail)}</td></tr>`).join('')}</table>`;
+}
+$('#loginBtn').onclick = async () => {
+  const r = await fetch('/api/admin/login', { method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password: $('#pw').value }) });
+  if (!r.ok) { alert('密碼錯誤'); return; }
+  load();
+};
+$('#pw').addEventListener('keydown', e => { if (e.key === 'Enter') $('#loginBtn').click(); });
+$('#refreshBtn').onclick = load;
+load();
+setInterval(() => { if (!$('#dash').hidden) load(); }, 10000);
+</script>
+</body>
+</html>
