@@ -1,0 +1,7 @@
+# 執行期資料（含玩家戰績/事件 log）不進 repo
+data/*
+!data/.gitkeep
+node_modules/
+# PNG 圖示為二進位檔，不進公開 repo；npm start 會自動產生（tools/make-icons.js）
+public/icon-192.png
+public/icon-512.png

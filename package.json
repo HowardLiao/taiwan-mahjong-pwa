@@ -1,0 +1,15 @@
+{
+  "name": "taiwan-mahjong-pwa",
+  "version": "1.1.0",
+  "description": "台灣16張麻將大亨 PWA 多人版（2/3/4人連線＋快速配對＋管理後台）",
+  "private": true,
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "prestart": "node tools/make-icons.js --if-missing",
+    "start": "node server.js",
+    "make-icons": "node tools/make-icons.js",
+    "test": "node test/simulate.js && node test/smoke.js"
+  }
+}
